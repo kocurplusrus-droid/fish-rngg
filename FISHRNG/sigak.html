@@ -1,0 +1,645 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Fish RNG</title>
+<style>
+  :root{
+    --bg-1: #031428;
+    --bg-2: #0b4f6c;
+    --glass: rgba(255,255,255,0.06);
+    --panel: rgba(255,255,255,0.03);
+    --accent: #66d9ff;
+    --muted: rgba(255,255,255,0.65);
+    --glass-border: linear-gradient(135deg, rgba(255,255,255,0.06), rgba(255,255,255,0.01));
+  }
+  html,body{height:100%;margin:0;font-family:Inter,system-ui,Segoe UI,Roboto,'Helvetica Neue',Arial;}
+  body{
+    background: radial-gradient(1200px 600px at 10% 10%, rgba(30,120,180,0.10), transparent 8%),
+                linear-gradient(180deg,var(--bg-1) 0%, var(--bg-2) 65%, #0d6b90 100%);
+    color:#eaf6ff;
+    overflow:hidden;
+  }
+
+  /* layout */
+  .app {
+    display:grid;
+    grid-template-columns: 320px 1fr;
+    gap:18px;
+    height:100vh;
+    padding:20px;
+    box-sizing:border-box;
+  }
+
+  /* SIDEBAR (glass panel) */
+  .sidebar {
+    background: linear-gradient(180deg, rgba(255,255,255,0.03), rgba(255,255,255,0.015));
+    border-radius:14px;
+    padding:18px;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.55);
+    border: 1px solid rgba(255,255,255,0.04);
+    backdrop-filter: blur(6px) saturate(120%);
+  }
+  .title {
+    display:flex; align-items:center; gap:10px; margin-bottom:14px;
+  }
+  .title h1{font-size:18px;margin:0}
+  .stat { display:flex; justify-content:space-between; align-items:center; padding:10px; margin:10px 0; border-radius:10px; background:linear-gradient(180deg, rgba(255,255,255,0.012), rgba(255,255,255,0.01)); border:1px solid rgba(255,255,255,0.02);}
+  .stat small {color:var(--muted); display:block;}
+  .panel-section {margin-top:10px;}
+  .btn { display:inline-block; padding:10px 12px; border-radius:10px; border:1px solid rgba(255,255,255,0.06); background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01)); color:var(--text); cursor:pointer; font-weight:700;}
+  .btn:hover{ transform:translateY(-2px); box-shadow: 0 8px 20px rgba(0,0,0,0.35); }
+
+  /* main play area */
+  .play {
+    position:relative;
+    border-radius:14px;
+    padding:18px;
+    margin-right:6%;
+    margin-left:6%;
+    height:calc(100vh - 40px);
+    background: linear-gradient(180deg, rgba(255,255,255,0.01), rgba(255,255,255,0.005));
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.02), 0 10px 30px rgba(0,0,0,0.45);
+    overflow:hidden;
+  }
+
+  /* ocean visual (animated waves-like gradient) */
+  .ocean {
+    position:absolute; inset:0; z-index:0; pointer-events:none;
+    background:
+      radial-gradient(800px 300px at 30% 20%, rgba(255,255,255,0.02), transparent 6%),
+      linear-gradient(180deg, rgba(14,80,120,0.45), rgba(6,30,50,0.9));
+    filter: saturate(115%);
+  }
+  .waveLayer {
+    position:absolute; left:-10%; right:-10%; height:30%;
+    background: rgba(255,255,255,0.02);
+    border-radius:50%;
+    bottom:0;
+    transform-origin:center;
+    animation: waveFloat 14s linear infinite;
+    opacity:0.25;
+  }
+  .waveLayer.w2{ bottom:-6%; height:40%; animation-duration:20s; opacity:0.16; }
+  .waveLayer.w3{ bottom:-14%; height:50%; animation-duration:26s; opacity:0.09; transform:rotate(6deg);}
+  @keyframes waveFloat {
+    0%{ transform:translateX(-20%) translateY(0) rotate(0deg);}
+    50%{ transform:translateX(20%) translateY(-8px) rotate(2deg);}
+    100%{ transform:translateX(-20%) translateY(0) rotate(0deg);}
+  }
+
+  /* ocean touch area where fish text will appear */
+  .ocean-area {
+    position:relative; z-index:1; height:100%; display:flex; align-items:center; justify-content:center;
+  }
+
+  /* boat/rod container centered */
+  .boat-area {
+    width:640px; height:420px; position:relative; display:flex; align-items:flex-end; justify-content:center;
+    pointer-events:none;
+  }
+  .boat {
+    position:absolute; bottom:14%; width:420px; height:120px;
+    background: linear-gradient(180deg,#5a3b2c,#341e18);
+    border-radius: 40px 40px 30px 30px;
+    box-shadow: 0 12px 36px rgba(0,0,0,0.5);
+    left:50%; transform:translateX(-50%);
+  }
+  .deck { position:absolute; bottom:30%; left:50%; transform:translateX(-50%); width:260px; height:28px; background:#a67b57; border-radius:8px; }
+
+  /* rod (https://cdn-icons-png.flaticon.com/512/5144/5144743.png) */
+  .rod-wrap {
+    position:absolute; bottom:45%; left:50%; transform:translateX(-50%); width:280px; height:260px; pointer-events:auto;
+    display:flex; align-items:flex-start; justify-content:center;
+  }
+  .rod-img {
+    width:280px; height:auto; transform-origin:center bottom; transition:transform 160ms ease;
+    will-change: transform;
+  }
+  /* bobber dot */
+  .bobber {
+    position:absolute; width:18px; height:18px; border-radius:50%; background:#ff637a; border:4px solid #fff; box-shadow:0 6px 16px rgba(0,0,0,0.45);
+    left:50%; transform:translateX(-50%); bottom:22%;
+    transition: bottom 700ms cubic-bezier(.2,.9,.3,1);
+  }
+  .bobber.under { bottom:14%; }
+
+  /* controls overlay at bottom of play */
+  .controls-bottom {
+    position:absolute; left:50%; transform:translateX(-50%); bottom:6%; z-index:4; display:flex; gap:12px; pointer-events:auto;
+  }
+  .big-btn {
+    padding:12px 18px; border-radius:12px; font-weight:800; border:0; cursor:pointer;
+    background: linear-gradient(180deg, rgba(255,255,255,0.03), rgba(255,255,255,0.01));
+    box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+    color: #e9fbff;
+    border: 1px solid rgba(255,255,255,0.06);
+  }
+  .big-btn.primary { background: linear-gradient(180deg,#19b8ff,#0577b8); }
+  .big-btn.warn { background: linear-gradient(180deg,#ffd166,#ffb84d); color:#0c2b2b; }
+
+  /* inventory & history small */
+  .side-list { margin-top:10px; max-height:240px; overflow:auto; padding-right:6px; font-size:13px; color:var(--muted); }
+
+  /* fish floating animation (created dynamically) */
+  .fish-pop {
+    position:absolute; z-index:5; font-weight:900; text-shadow: 0 6px 18px rgba(0,0,0,0.6);
+    pointer-events:none; transform: translateY(0) scale(1);
+    animation: floatUp 2200ms ease-out forwards;
+  }
+  @keyframes floatUp {
+    0% { transform: translateY(0) scale(1); opacity:1; }
+    60% { transform: translateY(-80px) scale(1.06); opacity:1; }
+    100% { transform: translateY(-140px) scale(1.08); opacity:0; }
+  }
+
+  /* fish color tokens */
+  .clr-gray{ color:#bfc7cf; }       /* common */
+  .clr-green{ color:#7fe27f; }      /* uncommon */
+  .clr-blue{ color:#7fd5ff; }       /* rare (light blue) */
+  .clr-purple{ color:#d6a3ff; }     /* epic (light purple) */
+  .clr-yellow{ color:#ffe07a; }     /* legendary (yellow) */
+  .clr-orange{ color:#ffb07a; }     /* jumbo (orange) */
+
+  /* small responsive tweaks */
+  @media (max-width:980px){
+    .app { grid-template-columns: 1fr; }
+    .sidebar { order:2; position:relative; height:unset; }
+    .play { order:1; margin:8px; }
+    .boat-area { width:100%; }
+  }
+</style>
+</head>
+<body>
+  <div class="app">
+    <!-- Sidebar -->
+    <aside class="sidebar">
+      <div class="title">
+        <div style="width:44px;height:44px;background:linear-gradient(135deg,#4fd1ff,#2b6fff);border-radius:10px;display:grid;place-items:center;font-weight:800">🎣</div>
+        <div>
+          <h1>Ocean Clicker</h1>
+          <div style="font-size:12px;color:var(--muted)">RNG fishing clicker</div>
+        </div>
+      </div>
+
+      <div class="stat">
+        <div>
+          <small>Money</small>
+          <div id="money" style="font-weight:900;font-size:20px">$0</div>
+        </div>
+        <div style="text-align:right">
+          <small>DPS</small>
+          <div id="dps" style="font-weight:900;font-size:16px">0$/s</div>
+        </div>
+      </div>
+
+      <div class="stat">
+        <div>
+          <small>Rod</small>
+          <div id="rodLevel" style="font-weight:800">Level 1</div>
+        </div>
+        <div style="text-align:right">
+          <small>Luck</small>
+          <div id="luck" style="font-weight:800">0%</div>
+        </div>
+      </div>
+
+      <div class="panel-section">
+        <div style="font-weight:800;margin-bottom:8px">Actions</div>
+        <div style="display:flex;flex-direction:column;gap:8px">
+          <button id="upgradeRodBtn" class="btn">Upgrade Rod ($500)</button>
+          <button id="collectBtn" class="btn">Collect Current Catch</button>
+          <button id="buyBasicCrate" class="btn">Buy Basic Crate ($10,000)</button>
+          <button id="buyAdvCrate" class="btn">Buy Advanced Crate ($65,000)</button>
+        </div>
+      </div>
+
+      <div class="panel-section">
+        <div style="font-weight:800;margin-bottom:8px">Current Catch</div>
+        <div id="currentCatch" style="padding:10px;border-radius:8px;background:var(--panel);color:var(--muted)">No catch yet — cast the rod.</div>
+        <div style="display:flex;gap:8px;margin-top:8px">
+          <button id="storeCatchBtn" class="btn">Store</button>
+          <button id="discardCatchBtn" class="btn">Discard</button>
+        </div>
+      </div>
+
+      <div class="panel-section">
+        <div style="font-weight:800;margin-bottom:8px">Inventory</div>
+        <div id="inventoryBox" class="side-list">No fish stored yet.</div>
+      </div>
+
+      <div class="panel-section" style="margin-top:12px;font-size:13px;color:var(--muted)">
+        <div style="font-weight:700;margin-bottom:6px">Fish Catalogue</div>
+        <div id="fishList" class="side-list"></div>
+      </div>
+    </aside>
+
+    <!-- Play area -->
+    <main class="play" id="playArea">
+      <div class="ocean">
+        <div class="waveLayer w1"></div>
+        <div class="waveLayer w2"></div>
+        <div class="waveLayer w3"></div>
+      </div>
+
+      <div class="ocean-area" id="oceanArea">
+        <div class="boat-area" aria-hidden="true">
+          <div class="boat"><div class="deck"></div></div>
+
+          <!-- Rod and bobber -->
+          <div class="rod-wrap" id="rodWrap">
+            <img src="rod.png" alt="rod" class="rod-img" id="rodImg">
+            <div class="bobber" id="bobber"></div>
+          </div>
+        </div>
+
+        <!-- Controls center-bottom -->
+        <div class="controls-bottom" aria-hidden="false">
+          <button id="castBtn" class="big-btn primary">Cast</button>
+          <button id="reelBtn" class="big-btn">Reel</button>
+          <div style="display:flex;flex-direction:column;align-items:flex-start;justify-content:center;margin-left:8px;color:var(--muted)">
+            <div style="font-weight:800">Status</div>
+            <div id="statusText" style="font-size:13px;color:var(--muted)">Idle</div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+<script>
+/* ========== Game Data (fish, crates, etc) ========== */
+const FISHES = [
+  {emoji:'🐟', name:'Salmon', key:'Salmon', rarity:'Common', fishing:true, crate:false, color:'clr-gray', dps:10},
+  {emoji:'🐟', name:'Tuna', key:'Tuna', rarity:'Common', fishing:true, crate:false, color:'clr-gray', dps:20},
+  {emoji:'🐟', name:'Perch', key:'Perch', rarity:'Common', fishing:true, crate:true, color:'clr-gray', dps:15},
+  {emoji:'🐟', name:'Catfish', key:'Catfish', rarity:'Uncommon', fishing:true, crate:false, color:'clr-green', dps:35},
+  {emoji:'🐟', name:'Bass', key:'Bass', rarity:'Uncommon', fishing:true, crate:true, color:'clr-green', dps:35},
+  {emoji:'🐟', name:'Pike', key:'Pike', rarity:'Uncommon', fishing:true, crate:true, color:'clr-green', dps:40},
+  {emoji:'🐟', name:'Cod', key:'Cod', rarity:'Rare', fishing:true, crate:true, color:'clr-blue', dps:50},
+  {emoji:'🐟', name:'Carp', key:'Carp', rarity:'Rare', fishing:true, crate:false, color:'clr-blue', dps:50},
+  {emoji:'🐟', name:'Archerfish', key:'Archerfish', rarity:'Rare', fishing:true, crate:true, color:'clr-blue', dps:55},
+  {emoji:'🐟', name:'Flounder', key:'Flounder', rarity:'Epic', fishing:true, crate:true, color:'clr-purple', dps:67},
+  {emoji:'🐟', name:'Eel', key:'Eel', rarity:'Epic', fishing:true, crate:true, color:'clr-purple', dps:69},
+  {emoji:'🐟', name:'Snapper', key:'Snapper', rarity:'Epic', fishing:true, crate:false, color:'clr-purple', dps:69},
+  {emoji:'🐟', name:'Sea Bass', key:'Sea Bass', rarity:'Epic', fishing:true, crate:true, color:'clr-purple', dps:70},
+  {emoji:'🦈', name:'Hammerhead Shark', key:'Hammerhead Shark', rarity:'Legendary', fishing:true, crate:true, color:'clr-yellow', dps:200},
+  {emoji:'🦀', name:'HorseShoe Crab', key:'HorseShoe Crab', rarity:'JUMBO', fishing:false, crate:true, color:'clr-orange', dps:500}
+];
+
+const BASIC_CRATE_CONTENT = [
+  {key:'Perch', chance:40},
+  {key:'Bass', chance:27},
+  {key:'Pike', chance:27},
+  {key:'Cod', chance:6}
+];
+
+const ADV_CRATE_CONTENT = [
+  {key:'Archerfish', chance:42},
+  {key:'Flounder', chance:16.33},
+  {key:'Eel', chance:16.33},
+  {key:'Sea Bass', chance:16.33},
+  {key:'Hammerhead Shark', chance:8},
+  {key:'HorseShoe Crab', chance:1}
+];
+
+// Base weights for fishing sampling (rarer fish lower)
+const BASE_WEIGHTS = (function(){
+  const map = {};
+  const rarityBase = { 'Common': 100, 'Uncommon': 30, 'Rare': 8, 'Epic': 2.5, 'Legendary': 0.8, 'JUMBO': 0 };
+  FISHES.forEach((f,i)=>{
+    map[f.key] = rarityBase[f.rarity] * (1 - (i*0.01));
+    if(!f.fishing) map[f.key] = 0;
+  });
+  return map;
+})();
+
+/* ========== State ========== */
+let state = {
+  money: 0,
+  dps: 0,
+  rodLevel: 1,
+  luckBonus: 0,
+  currentCatch: null,
+  inventory: {},
+  history: []
+};
+
+/* ========== DOM Refs ========== */
+const moneyEl = document.getElementById('money');
+const dpsEl = document.getElementById('dps');
+const rodLevelEl = document.getElementById('rodLevel');
+const luckEl = document.getElementById('luck');
+const currentCatchEl = document.getElementById('currentCatch');
+const inventoryBox = document.getElementById('inventoryBox');
+const fishListEl = document.getElementById('fishList');
+const statusText = document.getElementById('statusText');
+
+const castBtn = document.getElementById('castBtn');
+const reelBtn = document.getElementById('reelBtn');
+const rodImg = document.getElementById('rodImg');
+const rodWrap = document.getElementById('rodWrap');
+const bobber = document.getElementById('bobber');
+
+const collectBtn = document.getElementById('collectBtn');
+const storeCatchBtn = document.getElementById('storeCatchBtn');
+const discardCatchBtn = document.getElementById('discardCatchBtn');
+const upgradeRodBtn = document.getElementById('upgradeRodBtn');
+const buyBasicCrateBtn = document.getElementById('buyBasicCrate');
+const buyAdvCrateBtn = document.getElementById('buyAdvCrate');
+
+const oceanArea = document.getElementById('oceanArea');
+
+/* ========== Utilities ========== */
+function formatMoney(n){ return '$' + Math.floor(n).toLocaleString(); }
+function fishByKey(k){ return FISHES.find(f => f.key === k); }
+
+/* ========== UI Rendering ========== */
+function updateUI(){
+  moneyEl.textContent = formatMoney(state.money);
+  dpsEl.textContent = Math.round(state.dps) + '$/s';
+  rodLevelEl.textContent = 'Level ' + state.rodLevel;
+  luckEl.textContent = Math.round(state.luckBonus * 100) + '%';
+
+  if(state.currentCatch){
+    const f = state.currentCatch;
+    currentCatchEl.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center">
+      <div style="font-weight:800"><span class="${f.color}">${f.emoji} ${f.name}</span></div>
+      <div style="color:var(--muted)">${f.dps}$/s</div>
+    </div>`;
+  } else {
+    currentCatchEl.textContent = 'No catch yet — cast the rod.';
+  }
+
+  const invKeys = Object.keys(state.inventory).filter(k=> state.inventory[k] > 0);
+  if(invKeys.length===0){
+    inventoryBox.innerHTML = 'No fish stored yet.';
+  } else {
+    inventoryBox.innerHTML = invKeys.map(k=>{
+      const f = fishByKey(k);
+      return `<div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px dashed rgba(255,255,255,0.03)"><div><span class="${f.color}">${f.emoji} ${f.name}</span> x${state.inventory[k]}</div><div style="color:var(--muted)">${f.dps}$/s</div></div>`;
+    }).join('');
+  }
+
+  // fish catalogue
+  const order = ['Common','Uncommon','Rare','Epic','Legendary','JUMBO'];
+  const listHtml = FISHES.slice().sort((a,b)=> order.indexOf(a.rarity)-order.indexOf(b.rarity)).map(f=>{
+    return `<div style="padding:6px 0;border-bottom:1px dashed rgba(255,255,255,0.02)"><span class="${f.color}">${f.emoji} ${f.name}</span> <span style="float:right;color:var(--muted)">${f.rarity} • ${f.dps}$/s</span></div>`;
+  }).join('');
+  fishListEl.innerHTML = listHtml;
+
+  // upgrade button cost display
+  const upCost = Math.round(500 * Math.pow(2, state.rodLevel-1));
+  upgradeRodBtn.textContent = `Upgrade Rod (${formatMoney(upCost)})`;
+  buyBasicCrateBtn.textContent = `Buy Basic Crate (${formatMoney(10000)})`;
+  buyAdvCrateBtn.textContent = `Buy Advanced Crate (${formatMoney(65000)})`;
+}
+
+/* ========== Fishing RNG Model ========== */
+function sampleFishFromFishing(){
+  const rarityFactor = { 'Common':0.0, 'Uncommon':0.25, 'Rare':0.6, 'Epic':1.1, 'Legendary':1.7, 'JUMBO':2.4 };
+  const items = [];
+  let total = 0;
+  for(const f of FISHES){
+    if(!f.fishing) continue;
+    const base = BASE_WEIGHTS[f.key] || 0;
+    const boost = base * (state.luckBonus * (rarityFactor[f.rarity] || 0));
+    const effective = Math.max(0.001, base + boost);
+    items.push({fish:f, weight:effective});
+    total += effective;
+  }
+  let r = Math.random() * total;
+  for(const it of items){
+    r -= it.weight;
+    if(r <= 0) return it.fish;
+  }
+  return items[items.length-1].fish;
+}
+
+function sampleFromTable(table){
+  const r = Math.random()*100;
+  let acc = 0;
+  for(const entry of table){
+    acc += entry.chance;
+    if(r <= acc) return fishByKey(entry.key);
+  }
+  return fishByKey(table[table.length-1].key);
+}
+
+/* ========== Fishing state and interactions ========== */
+let fishingState = { cast:false, biteTimeout:null, canReel:false, escapeTimeout:null };
+
+castBtn.addEventListener('click', ()=>{
+  if(fishingState.cast) return;
+  fishingState.cast = true;
+  castBtn.disabled = true;
+  reelBtn.disabled = false;
+  setStatus('Rod cast — waiting for a bite...');
+  bobber.classList.add('under');
+  // rod subtle cast animation (quick down/up)
+  rodImg.style.transform = 'rotate(-14deg) translateY(-6px)';
+  setTimeout(()=> rodImg.style.transform = 'rotate(6deg) translateY(0px)', 250);
+
+  const biteDelay = 1200 + Math.random()*2800;
+  fishingState.biteTimeout = setTimeout(()=> {
+    setStatus('A fish is biting! Reel now!');
+    fishingState.canReel = true;
+    // small bobber wiggle
+    bobber.classList.add('under');
+    // wait for 6s to escape
+    fishingState.escapeTimeout = setTimeout(()=> {
+      if(fishingState.cast && fishingState.canReel){
+        setStatus('Fish escaped.');
+        fishingState.cast = false;
+        fishingState.canReel = false;
+        castBtn.disabled = false;
+        reelBtn.disabled = true;
+        bobber.classList.remove('under');
+        rodImg.style.transform = 'rotate(0deg)';
+      }
+    }, 6000);
+  }, biteDelay);
+});
+
+reelBtn.addEventListener('click', ()=>{
+  if(!fishingState.cast) return;
+  if(!fishingState.canReel){
+    clearTimeout(fishingState.biteTimeout);
+    setStatus('No bite — nothing to reel.');
+    fishingState.cast = false;
+    castBtn.disabled = false;
+    reelBtn.disabled = true;
+    bobber.classList.remove('under');
+    rodImg.style.transform = 'rotate(0deg)';
+    return;
+  }
+  // animate rod wiggle & reel
+  setStatus('Reeling...');
+  addRodWiggle();
+  reelBtn.disabled = true;
+  setTimeout(()=> {
+    const caught = sampleFishFromFishing();
+    state.currentCatch = caught;
+    state.history.push({fish:caught, time:new Date().toLocaleTimeString()});
+    setStatus(`Caught ${caught.emoji} ${caught.name}!`);
+    // create floating fish text at random position
+    spawnFishPop(`${caught.emoji} ${caught.name}`, caught.color);
+    fishingState.cast = false;
+    fishingState.canReel = false;
+    castBtn.disabled = false;
+    bobber.classList.remove('under');
+    rodImg.style.transform = 'rotate(0deg)';
+    updateUI();
+  }, 900);
+});
+
+function addRodWiggle(){
+  // quick wiggle sequence
+  rodImg.style.transition = 'transform 110ms ease';
+  rodImg.style.transform = 'rotate(-18deg) scale(1.02)';
+  setTimeout(()=> rodImg.style.transform = 'rotate(8deg) scale(1.00)', 120);
+  setTimeout(()=> rodImg.style.transform = 'rotate(-8deg) scale(1.00)', 260);
+  setTimeout(()=> rodImg.style.transform = 'rotate(0deg) scale(1.00)', 380);
+}
+
+/* ========== Collect / Inventory ========== */
+collectBtn.addEventListener('click', ()=>{
+  if(!state.currentCatch){
+    setStatus('No current catch to collect.');
+    return;
+  }
+  const f = state.currentCatch;
+  state.inventory[f.key] = (state.inventory[f.key]||0) + 1;
+  state.dps += f.dps;
+  state.currentCatch = null;
+  setStatus(`Stored ${f.name} — +${f.dps}$/s`);
+  updateUI();
+});
+
+storeCatchBtn.addEventListener('click', ()=> collectBtn.click());
+discardCatchBtn.addEventListener('click', ()=>{
+  if(!state.currentCatch) return;
+  setStatus(`Discarded ${state.currentCatch.name}`);
+  state.currentCatch = null;
+  updateUI();
+});
+
+/* ========== Upgrade rod ========== */
+upgradeRodBtn.addEventListener('click', ()=>{
+  const cost = Math.round(500 * Math.pow(2, state.rodLevel-1));
+  if(state.money < cost){
+    setStatus('Not enough money to upgrade rod.');
+    return;
+  }
+  state.money -= cost;
+  state.rodLevel += 1;
+  state.luckBonus = 0.10 * (state.rodLevel - 1);
+  setStatus('Rod upgraded! Luck increased.');
+  updateUI();
+});
+
+/* ========== Crates (open with pop animation) ========== */
+function openCrate(table, cost, label){
+  if(state.money < cost){
+    setStatus(`Not enough money for ${label} crate.`);
+    return;
+  }
+  state.money -= cost;
+  updateUI();
+  setStatus(`Opening ${label} crate...`);
+  // pop effect: delay a little then deliver
+  const popX = 40 + Math.random()* (window.innerWidth*0.5);
+  const popY = 60 + Math.random()*220;
+  // simple visual: spawn floating text that says "Opening..."
+  spawnFishPop(`🎁 ${label} crate`, 'clr-yellow', {duration:900, startScale:0.95});
+  setTimeout(()=>{
+    const winner = sampleFromTable(table);
+    state.inventory[winner.key] = (state.inventory[winner.key]||0) + 1;
+    state.dps += winner.dps;
+    state.history.push({fish:winner, time:new Date().toLocaleTimeString()});
+    setStatus(`${label} crate: got ${winner.emoji} ${winner.name}!`);
+    spawnFishPop(`${winner.emoji} ${winner.name}`, winner.color);
+    updateUI();
+  }, 900);
+}
+
+buyBasicCrateBtn.addEventListener('click', ()=> openCrate(BASIC_CRATE_CONTENT, 10000, 'Basic'));
+buyAdvCrateBtn.addEventListener('click', ()=> openCrate(ADV_CRATE_CONTENT, 65000, 'Advanced'));
+
+/* ========== Floating fish pop animation ========== */
+function spawnFishPop(text, colorClass, opts={}){
+  const el = document.createElement('div');
+  el.className = 'fish-pop';
+  el.style.fontSize = opts.fontSize || '20px';
+  el.style.left = (10 + Math.random()*78) + '%'; // random horizontal within ocean
+  el.style.top = (40 + Math.random()*40) + '%'; // random vertical within ocean
+  el.style.pointerEvents = 'none';
+  el.style.opacity = 0;
+  el.innerHTML = `<span class="${colorClass}" style="font-size:20px">${text}</span>`;
+  oceanArea.appendChild(el);
+  // force reflow to start animation
+  requestAnimationFrame(()=> {
+    el.style.opacity = 1;
+    el.style.transform = 'translateY(0)';
+  });
+  // remove after animation
+  setTimeout(()=> {
+    el.remove();
+  }, opts.duration || 2200);
+}
+
+/* ========== Passive income tick & save ========== */
+setInterval(()=>{
+  state.money += state.dps;
+  updateUI();
+}, 2000);
+
+function saveState(){
+  try{
+    localStorage.setItem('rngFishingSave', JSON.stringify({
+      money: state.money, dps: state.dps, rodLevel: state.rodLevel, luckBonus: state.luckBonus,
+      inventory: state.inventory, history: state.history
+    }));
+  }catch(e){}
+}
+function loadState(){
+  try{
+    const raw = localStorage.getItem('rngFishingSave');
+    if(!raw) return;
+    const s = JSON.parse(raw);
+    state.money = s.money || 0;
+    state.dps = s.dps || 0;
+    state.rodLevel = s.rodLevel || 1;
+    state.luckBonus = s.luckBonus || 0;
+    state.inventory = s.inventory || {};
+    state.history = s.history || [];
+  }catch(e){}
+}
+setInterval(saveState, 5000);
+loadState();
+
+/* ========== Small helpers ========== */
+function setStatus(t){ statusText.textContent = t; }
+updateUI();
+
+/* ========== Keyboard shortcuts ========== */
+window.addEventListener('keydown', (e)=>{
+  if(e.key === 'c') castBtn.click();
+  if(e.key === 'r') reelBtn.click();
+  if(e.key === ' ') collectBtn.click();
+});
+
+/* ========== Fish catalogue render ========== */
+// done via updateUI initially
+
+/* ========== Keep bobber subtle idle motion ========== */
+setInterval(()=> {
+  if(!document.hidden){
+    bobber.classList.toggle('under');
+    setTimeout(()=> bobber.classList.toggle('under'), 700);
+  }
+}, 4000);
+
+</script>
+</body>
+</html>
